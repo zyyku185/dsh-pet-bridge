@@ -1,0 +1,46 @@
+{
+  "name": "dsh-pet-bridge",
+  "version": "0.9.0",
+  "description": "Give a dsh-pet desktop pet a voice: edge-tts neural TTS, approval/question reminders, todo reading, and a light memory of you.",
+  "type": "module",
+  "main": "index.js",
+  "files": [
+    "index.js",
+    "memory.js",
+    "play.ps1",
+    "player.ps1",
+    "cordis.patch.yml",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node --test test/"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "desktop-pet",
+    "tts",
+    "edge-tts",
+    "text-to-speech"
+  ],
+  "author": "zyyku185",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zyyku185/dsh-pet-bridge.git"
+  },
+  "bugs": {
+    "url": "https://github.com/zyyku185/dsh-pet-bridge/issues"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+# dsh-pet-bridge 的挂载声明：把驱动插件插进 DSH 配置树。
+- insert:
+    - id: dsh-pet-bridge
+      name: 'dsh-pet-bridge'

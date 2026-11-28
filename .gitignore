@@ -1,0 +1,24 @@
+# 运行时/私人状态：不应该进仓库
+node_modules/
+settings.json
+memory-cards.json
+tts-cache/
+*.log
+*.log.*
+backup/
+.test-*/
+*.bak-*
+
+# 本机运维脚本 / 私人笔记（含本机绝对路径，不进仓库）
+backup-pet.ps1
+restore-pet.ps1
+dsh-pet-local-patch.md
+
+# 编辑器
+.vscode/
+.idea/
+*.swp
+
+# 系统
+Thumbs.db
+.DS_Store
