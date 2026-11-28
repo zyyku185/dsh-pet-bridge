@@ -440,6 +440,7 @@ export function apply(ctx) {
     chatRemindLastTs: 0,     // 从她的聊天里认提醒，处理到哪一条了
     voice: true,
     edgeVoice: 'zh-CN-XiaoyiNeural',
+    pythonPath: '',                       // 指定带 edge_tts 的 python（留空=自动探测）
     address: '主人',                      // 念白里怎么称呼用户
     voicePitch: 0,                        // 音高偏移（Hz），-50 ~ 50；+8 左右是偏萌的口味
     voiceRate: 0,
@@ -454,7 +455,7 @@ export function apply(ctx) {
     'questionRepeat', 'questionVoice',
     'todoVoice', 'todoVoiced', 'remindVoice', 'remindIds', 'chatRemindLastTs',
     'memoryEnabled', 'memoryLastTs', 'memoryBasePersona',
-    'voice', 'edgeVoice', 'voicePitch', 'voiceRate', 'voiceStyle', 'address',
+    'voice', 'edgeVoice', 'voicePitch', 'voiceRate', 'voiceStyle', 'address', 'pythonPath',
   ]
 
   function loadPersisted() {
@@ -504,19 +505,37 @@ export function apply(ctx) {
   // ---------- Python / TTS ----------
   /**
    * 找带 edge_tts 的 python。找不到就只冒泡不出声——没有第二个音色可以退。
-   * 顺序：显式环境变量 → DSH 自带的 python → PATH 里的 python/py。
-   * DSH 自带的那个从 DSH_NODE_EXECUTABLE 推出来
-   * （<安装目录>\resources\runtime\primary-runtime\dependencies\python\python.exe），
-   * 所以不写死任何盘符，换机器也能用。
+   * 顺序：环境变量 → settings.pythonPath → DSH 自带的 python → PATH 里的 python/py。
+   *
+   * DSH 自带的那个不能靠某个环境变量猜（宿主的 env 里不一定有 DSH_NODE_EXECUTABLE），
+   * 所以从「当前进程自己的可执行文件」往上逐层找，三种布局都试：
+   *   <安装目录>\resources\runtime\primary-runtime\dependencies\python\python.exe
+   *   <...>\runtime\primary-runtime\dependencies\python\python.exe
+   *   <...>\dependencies\python\python.exe
+   * 这样换机器、换 DSH 安装位置都不写死盘符。
    */
-  const dshPython = (() => {
-    const exe = process.env.DSH_NODE_EXECUTABLE
-    if (!exe) return null
-    const p = join(dirname(exe), 'resources', 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe')
-    return existsSync(p) ? p : null
-  })()
-  const pyCandidates = [
+  function findDshPython(startFile) {
+    let dir = startFile ? dirname(startFile) : null
+    for (let i = 0; i < 7 && dir; i += 1) {
+      for (const rel of [
+        ['resources', 'runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe'],
+        ['runtime', 'primary-runtime', 'dependencies', 'python', 'python.exe'],
+        ['python', 'python.exe'],
+      ]) {
+        const p = join(dir, ...rel)
+        if (existsSync(p)) return p
+      }
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    return null
+  }
+  const dshPython = findDshPython(process.env.DSH_NODE_EXECUTABLE) || findDshPython(process.execPath)
+  /** 候选列表每次现算，这样 pet_voice(python=...) 改完不用重启就能重新探测。 */
+  const pythonCandidates = () => [
     process.env.DSH_PET_PYTHON,
+    cfg.pythonPath,
     dshPython,
     'python',
     'py',
@@ -546,10 +565,13 @@ export function apply(ctx) {
   async function resolvePython() {
     if (pyProbed) return pyPath
     pyProbed = true
-    for (const cand of pyCandidates) {
+    const tried = []
+    for (const cand of pythonCandidates()) {
       const code = await runCmd(cand, ['-c', 'import edge_tts'], 20000)
-      if (code === 0) { pyPath = cand; break }
+      if (code === 0) { pyPath = cand; logReminder(`py ok: ${cand}`); break }
+      tried.push(cand)
     }
+    if (!pyPath) logReminder(`py none（试过：${tried.join(' | ')}）`)
     return pyPath
   }
 
@@ -1551,6 +1573,7 @@ export function apply(ctx) {
         rate: { type: 'number', description: '语速 -10~10，默认 0' },
         pitch: { type: 'number', description: '音高偏移 Hz，-50~50，默认 0；+8 左右更“萌”' },
         address: { type: 'string', description: '念白里怎么称呼你，默认「主人」' },
+        python: { type: 'string', description: '带 edge_tts 的 python.exe 绝对路径；留空=自动探测' },
         list: { type: 'boolean', description: '只列出可用音色，不改设置' },
       },
       required: [],
@@ -1582,6 +1605,11 @@ export function apply(ctx) {
       if (typeof args.address === 'string' && args.address.trim()) {
         cfg.address = args.address.trim()
         applyAddress()
+      }
+      if (typeof args.python === 'string') {
+        cfg.pythonPath = args.python.trim()
+        pyProbed = false
+        pyPath = undefined
       }
       savePersisted()
       if (!cfg.voice) return '语音朗读已关闭（只显示气泡）'
