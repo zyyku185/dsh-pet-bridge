@@ -1695,9 +1695,14 @@ export function apply(ctx) {
       return summary ? `${announceLines('ok')}，${summary}` : announceLines('ok')
     }
 
-    /** 撤掉头顶那张「等你点授权 / 等你回答」的气泡 —— 点过之后不能还挂着 15 秒。 */
+    /**
+     * 撤掉头顶那张「等你点授权 / 等你回答」的气泡。
+     * 两道保险：先发 /bubble/clear；再用一个 1 秒的短气泡盖掉 ——
+     * 有的客户端对 `clear:true` 不那么灵，盖一层新气泡反而稳（顺带算个「收到」）。
+     */
     const clearAskBubble = () => {
       try { postJson(ctx, '/bubble/clear', {}).catch(() => { /* 清不掉不影响什么 */ }) } catch { /* ignore */ }
+      try { void say('好', { duration: 900, voice: false }) } catch { /* ignore */ }
     }
 
     /** 停掉某会话的催促（授权被点了 / 问题被答了 / 回合结束了）。 */
