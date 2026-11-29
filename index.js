@@ -1695,6 +1695,11 @@ export function apply(ctx) {
       return summary ? `${announceLines('ok')}，${summary}` : announceLines('ok')
     }
 
+    /** 撤掉头顶那张「等你点授权 / 等你回答」的气泡 —— 点过之后不能还挂着 15 秒。 */
+    const clearAskBubble = () => {
+      try { postJson(ctx, '/bubble/clear', {}).catch(() => { /* 清不掉不影响什么 */ }) } catch { /* ignore */ }
+    }
+
     /** 停掉某会话的催促（授权被点了 / 问题被答了 / 回合结束了）。 */
     const stopAsk = (sid, why = '') => {
       const p = pendingAsk.get(sid)
@@ -1702,6 +1707,8 @@ export function apply(ctx) {
       clearInterval(p.timer)
       pendingAsk.delete(sid)
       logReminder(`stop  sid=${sidTag(sid)} after=${p.count} why=${why}`)
+      // 'replaced' 是「马上要弹新气泡」，这时候清会把新的那张也抹掉
+      if (why !== 'replaced') clearAskBubble()
     }
 
     /** 掐掉还没喊出去的那一声（授权被点了 / 这一轮结束了）。 */
