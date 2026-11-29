@@ -39,7 +39,7 @@ dsh plugin --profile desktop add link:<本仓库绝对路径>
 
 # 或者从打包好的 tgz 装（适合拷到别的机器）
 npm pack
-dsh plugin --profile desktop add file:dsh-pet-bridge-0.9.0.tgz
+dsh plugin --profile desktop add file:dsh-pet-bridge-0.9.1.tgz
 ```
 
 装完**完全退出 DSH（含托盘）再打开**——宿主插件只在启动时加载。
