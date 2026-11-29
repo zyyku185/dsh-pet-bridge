@@ -1654,6 +1654,11 @@ export function apply(ctx) {
   // 授权/提问的催促循环：sessionId → { timer, count, kind, callId, maxRepeats }
   // 提到 apply 作用域（不在 setupSessionWatch 里），因为 pet_state 要读它来排查"还在喊"。
   const pendingAsk = new Map()
+  // 授权请求的「等一拍」定时器：sessionId → timeout
+  // 有些授权是**自动放行**的（白名单/策略），approval/asked 与 approval/decided 相隔几毫秒；
+  // 立刻喊就会变成「没有授权也报授权」。所以先等 1.5 秒，期间 decided 就把这声掐掉。
+  const APPROVAL_SETTLE_MS = 1500
+  const shoutTimers = new Map()
 
   function setupSessionWatch() {
     if (typeof ctx.on !== 'function') return false
@@ -1695,6 +1700,15 @@ export function apply(ctx) {
       clearInterval(p.timer)
       pendingAsk.delete(sid)
       logReminder(`stop  sid=${sidTag(sid)} after=${p.count} why=${why}`)
+    }
+
+    /** 掐掉还没喊出去的那一声（授权被点了 / 这一轮结束了）。 */
+    const cancelShout = (sid, why = '') => {
+      const t = shoutTimers.get(sid)
+      if (!t) return
+      clearTimeout(t)
+      shoutTimers.delete(sid)
+      logReminder(`skip:decided-before-shout sid=${sidTag(sid)} why=${why}`)
     }
 
     /** 最近一次真正喊出去的时间：事件通道和轮询兜底通道靠它去重，避免同一件事喊两遍。 */
@@ -1796,7 +1810,15 @@ export function apply(ctx) {
         const tool = String(event?.data?.toolName ?? '').trim()
         const reason = firstSentence(String(event?.data?.reason ?? ''), 28)
         logReminder(`got approval/asked sid=${sidTag(sid)} tool=${tool}`)
-        startAsk(sid, 'approval', reason ? `${tool || '这个操作'}·${reason}` : (tool || '这个操作'))
+        // 先等一拍再喊：自动放行的授权几毫秒内就会 decided，那一声不该发出来。
+        const prevTimer = shoutTimers.get(sid)
+        if (prevTimer) clearTimeout(prevTimer)
+        const shoutTimer = setTimeout(() => {
+          shoutTimers.delete(sid)
+          startAsk(sid, 'approval', reason ? `${tool || '这个操作'}·${reason}` : (tool || '这个操作'))
+        }, APPROVAL_SETTLE_MS)
+        if (typeof shoutTimer.unref === 'function') shoutTimer.unref()
+        shoutTimers.set(sid, shoutTimer)
         return
       }
       if (type === 'tool/call' && String(event?.data?.name ?? '') === 'ask_user_question') {
@@ -1813,8 +1835,8 @@ export function apply(ctx) {
       }
       // 授权/提问"结束"信号：approval/decided（你点了）、turn/end（这轮结束）、turn/start（新一轮）。
       // 注意：**不要**再听任意 tool/result —— 那是 0.6.4 的坑（并行工具会误停催促）。
-      if (type === 'approval/decided') stopAsk(sid, 'decided')
-      if (type === 'turn/end') stopAsk(sid, 'turn-end')
+      if (type === 'approval/decided') { cancelShout(sid, 'decided'); stopAsk(sid, 'decided') }
+      if (type === 'turn/end') { cancelShout(sid, 'turn-end'); stopAsk(sid, 'turn-end') }
 
       if (cfg.announceMode === 'off') return
 
@@ -1881,6 +1903,8 @@ export function apply(ctx) {
       return () => {
         if (typeof dispose === 'function') dispose()
         for (const sid of [...pendingAsk.keys()]) stopAsk(sid)
+        for (const t of shoutTimers.values()) clearTimeout(t)
+        shoutTimers.clear()
         turns.clear()
         replyText.clear()
       }
