@@ -1655,9 +1655,11 @@ export function apply(ctx) {
   // 提到 apply 作用域（不在 setupSessionWatch 里），因为 pet_state 要读它来排查"还在喊"。
   const pendingAsk = new Map()
   // 授权请求的「等一拍」定时器：sessionId → timeout
-  // 有些授权是**自动放行**的（白名单/策略），approval/asked 与 approval/decided 相隔几毫秒；
-  // 立刻喊就会变成「没有授权也报授权」。所以先等 1.5 秒，期间 decided 就把这声掐掉。
-  const APPROVAL_SETTLE_MS = 1500
+  // 有些授权是**自动放行**的（白名单/策略），approval/asked 与 approval/decided 相隔只有几毫秒；
+  // 立刻喊就会变成「没有授权也报授权」。
+  // 但作者要「实时」：所以只等 500 毫秒 —— 自动放行是毫秒级，够拦住；真授权时
+  // 500ms + 合成时间，听觉上仍是立刻开口。
+  const APPROVAL_SETTLE_MS = 500
   const shoutTimers = new Map()
 
   function setupSessionWatch() {
