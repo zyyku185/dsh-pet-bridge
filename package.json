@@ -1,6 +1,6 @@
 {
   "name": "dsh-pet-bridge",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Give a dsh-pet desktop pet a voice: edge-tts neural TTS, approval/question reminders, todo reading, and a light memory of you.",
   "type": "module",
   "main": "index.js",

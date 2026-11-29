@@ -1926,7 +1926,26 @@ export function apply(ctx) {
       }
     }, 'dsh-pet-bridge: announce')
 
-    return { ok: true, notifyApproval: notifyApprovalFromPoll }
+    /**
+     * 事件通道漏掉 approval/decided 时的兜底：你已经点了，但插件没收到 decided，
+     * 于是一直按 90 秒催、还念「授权还没点呢」——这就是"点了还说没点"的来源。
+     * 这里每趟轮询对一次账：那条授权所属会话的 workStatus 已经收尾（success/error/result），
+     * 就当成已处理，停催并撤气泡。只看这三档，避免把仍在 waiting 的授权误停。
+     */
+    const reconcileAsks = (stateSnap) => {
+      if (pendingAsk.size === 0) return
+      const ws = stateSnap?.sections?.workStatus?.data ?? null
+      const st = ws?.state
+      if (st !== 'success' && st !== 'error' && st !== 'result') return
+      for (const [sid, p] of [...pendingAsk.entries()]) {
+        if (p.kind !== 'approval') continue
+        if (ws?.sessionId && ws.sessionId !== sid) continue
+        cancelShout(sid, 'state')
+        stopAsk(sid, `state-${st}`)
+      }
+    }
+
+    return { ok: true, notifyApproval: notifyApprovalFromPoll, reconcileAsks }
   }
 
   const watch = setupSessionWatch()
@@ -2234,6 +2253,9 @@ export function apply(ctx) {
           }
         }
       }
+
+      // 事件通道可能漏掉 decided：靠 state 对账，别一直催「授权还没点呢」
+      if (watchOk && watch.reconcileAsks) watch.reconcileAsks(s)
 
       if (!watchOk) {
         const notify = s?.sections?.notify
