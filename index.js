@@ -741,6 +741,7 @@ export function apply(ctx) {
       if (existsSync(cached) && statSync(cached).size > 0) {
         logReminder('tts cache-hit')
         playMp3(cached)
+        markSpeechPlayed(cached)
         return
       }
     } catch { /* 缓存坏了就当没有 */ }
@@ -767,14 +768,26 @@ export function apply(ctx) {
     } catch { /* 留在 tmp */ }
 
     if (!playMp3(target)) return
+    markSpeechPlayed(target)
     if (target !== cached) {
       setTimeout(() => { try { unlink(tmp, () => {}) } catch { /* ignore */ } }, 30000).unref?.()
     }
   }
 
+  /** 这一声大概什么时候说完（按 48kbps 定码率估时长）：撤气泡要等它，别在句子中间消失。 */
+  function markSpeechPlayed(file) {
+    try {
+      const bytes = statSync(file).size
+      const ms = Math.round((bytes * 8 / 48000) * 1000) + 250
+      speechBusyUntil = Math.max(speechBusyUntil, Date.now() + ms)
+    } catch { /* 估不出来就算了 */ }
+  }
+
   /** 朗读队列：一句接一句，不叠音。 */
   const speechQueue = []
   let speechBusy = false
+  /** 这一声大概播到什么时候（ms 时间戳）：撤气泡要等它说完。 */
+  let speechBusyUntil = 0
 
   async function drainSpeech() {
     if (speechBusy) return
@@ -1661,6 +1674,8 @@ export function apply(ctx) {
   // 500ms + 合成时间，听觉上仍是立刻开口。
   const APPROVAL_SETTLE_MS = 500
   const shoutTimers = new Map()
+  /** 每一单授权/提问一个序号：延后撤气泡时用来判断「这是不是还是当初那一单」。 */
+  let askEpoch = 0
 
   function setupSessionWatch() {
     if (typeof ctx.on !== 'function') return false
@@ -1704,7 +1719,16 @@ export function apply(ctx) {
      * 插件这边已经是「一 decided 就发」，再快就得改 dsh-pet 的客户端（推送而不是轮询）。
      */
     const clearAskBubble = () => {
-      try { postJson(ctx, '/bubble/clear', {}).catch(() => { /* 清不掉不影响什么 */ }) } catch { /* ignore */ }
+      const fire = (epoch) => () => {
+        // 这期间又来了新的一单：别把新气泡抹掉
+        if (epoch !== askEpoch) return
+        try { postJson(ctx, '/bubble/clear', {}).catch(() => { /* 清不掉不影响什么 */ }) } catch { /* ignore */ }
+      }
+      const left = speechBusyUntil - Date.now()
+      if (left <= 200) { fire(askEpoch)(); return }
+      const t = setTimeout(fire(askEpoch), Math.min(left, 20000))
+      if (typeof t.unref === 'function') t.unref()
+      logReminder(`bubble clear deferred ${Math.round(left)}ms（等她把话说完）`)
     }
 
     /** 停掉某会话的催促（授权被点了 / 问题被答了 / 回合结束了）。 */
@@ -1761,6 +1785,7 @@ export function apply(ctx) {
         return
       }
       stopAsk(sid, 'replaced')
+      askEpoch += 1
       lastAskAt = Date.now()
       const isQuestion = kind === 'question'
       const head = isQuestion
