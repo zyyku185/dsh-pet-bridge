@@ -1697,12 +1697,14 @@ export function apply(ctx) {
 
     /**
      * 撤掉头顶那张「等你点授权 / 等你回答」的气泡。
-     * 两道保险：先发 /bubble/clear；再用一个 1 秒的短气泡盖掉 ——
-     * 有的客户端对 `clear:true` 不那么灵，盖一层新气泡反而稳（顺带算个「收到」）。
+     *
+     * 这条就是根上的做法：`POST /bubble/clear` 会把 say 那一格改成 `{clear:true}`，
+     * dsh-pet 客户端认这个标记（consumeSay → clearWhisper），气泡随即消失。
+     * 点完到消失之间还有 1~2 秒的空档，那是**她窗口自己同步状态的周期**，
+     * 插件这边已经是「一 decided 就发」，再快就得改 dsh-pet 的客户端（推送而不是轮询）。
      */
     const clearAskBubble = () => {
       try { postJson(ctx, '/bubble/clear', {}).catch(() => { /* 清不掉不影响什么 */ }) } catch { /* ignore */ }
-      try { void say('好', { duration: 900, voice: false }) } catch { /* ignore */ }
     }
 
     /** 停掉某会话的催促（授权被点了 / 问题被答了 / 回合结束了）。 */
